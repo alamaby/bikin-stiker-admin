@@ -21,7 +21,7 @@ import {
   sortLink,
 } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
-import { parseStickerParams, buildStickersUrl, resolveStickerStoragePath, formatDurationMs, hasActiveFilters } from "@/lib/stickers";
+import { parseStickerParams, buildStickersUrl, resolveStickerStoragePath, formatDurationMs, hasActiveFilters, applyStickerFilters } from "@/lib/stickers";
 import { fillTrend, type StickerSummaryData } from "@/lib/sticker-summary";
 import { StickerSummary } from "./_components/sticker-summary";
 
@@ -67,27 +67,12 @@ async function getStickers(filters: ReturnType<typeof parseStickerParams>) {
 
   const columns = "id,user_id,preset_name,user_prompt,final_prompt,image_url,image_png_path,provider_name,model_name,provider_config_id,cost,status,is_flagged,flagged_at,flag_reason,created_at,completed_at,generation_duration_ms";
 
-  let q = supabase.from("sticker_generations").select(columns, { count: "exact" }).order(filters.sort, { ascending, nullsFirst: true }).range(from, to);
-
-  if (filters.status !== "all") q = q.eq("status", filters.status);
-  if (filters.provider !== "all") q = q.eq("provider_name", filters.provider);
-  if (filters.model !== "all") q = q.eq("model_name", filters.model);
-  if (filters.flagged === "flagged") q = q.eq("is_flagged", true);
-  if (filters.flagged === "clean") q = q.eq("is_flagged", false);
-  if (filters.date_from) {
-    const d = new Date(filters.date_from);
-    if (!isNaN(d.getTime())) q = q.gte("created_at", d.toISOString());
-  }
-  if (filters.date_to) {
-    const d = new Date(filters.date_to);
-    d.setDate(d.getDate() + 1);
-    if (!isNaN(d.getTime())) q = q.lt("created_at", d.toISOString());
-  }
-  if (filters.q) {
-    const escaped = filters.q.replace(/[,()]/g, "");
-    const term = `%${escaped}%`;
-    q = q.or(`user_prompt.ilike.${term},final_prompt.ilike.${term},preset_name.ilike.${term},provider_name.ilike.${term},model_name.ilike.${term}`);
-  }
+  const baseQuery = supabase
+    .from("sticker_generations")
+    .select(columns, { count: "exact" })
+    .order(filters.sort, { ascending, nullsFirst: true })
+    .range(from, to);
+  const q = applyStickerFilters(baseQuery, filters);
 
   const { data, count, error } = await q;
   if (error) throw new Error(error.message);
@@ -190,32 +175,6 @@ async function getProviderModelMap(): Promise<Record<string, string[]>> {
   return result;
 }
 
-// keep in sync with getStickers (S5) — omits rating and order/range
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function buildFilterQuery(supabase: any, filters: ReturnType<typeof parseStickerParams>) {
-  let q = supabase.from("sticker_generations");
-  if (filters.status !== "all") q = q.eq("status", filters.status);
-  if (filters.provider !== "all") q = q.eq("provider_name", filters.provider);
-  if (filters.model !== "all") q = q.eq("model_name", filters.model);
-  if (filters.flagged === "flagged") q = q.eq("is_flagged", true);
-  if (filters.flagged === "clean") q = q.eq("is_flagged", false);
-  if (filters.date_from) {
-    const d = new Date(filters.date_from);
-    if (!isNaN(d.getTime())) q = q.gte("created_at", d.toISOString());
-  }
-  if (filters.date_to) {
-    const d = new Date(filters.date_to);
-    d.setDate(d.getDate() + 1);
-    if (!isNaN(d.getTime())) q = q.lt("created_at", d.toISOString());
-  }
-  if (filters.q) {
-    const escaped = filters.q.replace(/[,()]/g, "");
-    const term = `%${escaped}%`;
-    q = q.or(`user_prompt.ilike.${term},final_prompt.ilike.${term},preset_name.ilike.${term},provider_name.ilike.${term},model_name.ilike.${term}`);
-  }
-  return q;
-}
-
 async function getStickerSummary(filters: ReturnType<typeof parseStickerParams>): Promise<StickerSummaryData | null> {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -223,16 +182,28 @@ async function getStickerSummary(filters: ReturnType<typeof parseStickerParams>)
   const { createClient } = await import("@supabase/supabase-js");
   const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-  const fqb = () => buildFilterQuery(supabase, filters);
+  const countQuery = () =>
+    applyStickerFilters(
+      supabase.from("sticker_generations").select("id", { count: "exact", head: true }),
+      filters,
+    );
 
   // batch-1: counts
-  const [{ count: total }, { count: successCount }, { count: failedCount }, { count: pendingCount }, { count: flaggedCount }] = await Promise.all([
-    fqb().select("*", { count: "exact", head: true }),
-    fqb().select("*", { count: "exact", head: true }).eq("status", "success"),
-    fqb().select("*", { count: "exact", head: true }).eq("status", "failed"),
-    fqb().select("*", { count: "exact", head: true }).eq("status", "pending"),
-    fqb().select("*", { count: "exact", head: true }).eq("is_flagged", true),
+  const [
+    { count: total, error: totalErr },
+    { count: successCount, error: successErr },
+    { count: failedCount, error: failedErr },
+    { count: pendingCount, error: pendingErr },
+    { count: flaggedCount, error: flaggedErr },
+  ] = await Promise.all([
+    countQuery(),
+    countQuery().eq("status", "success"),
+    countQuery().eq("status", "failed"),
+    countQuery().eq("status", "pending"),
+    countQuery().eq("is_flagged", true),
   ]);
+  const countErr = totalErr ?? successErr ?? failedErr ?? pendingErr ?? flaggedErr;
+  if (countErr) throw new Error(countErr.message);
 
   // Determine trend date range
   const today = new Date();
@@ -253,11 +224,17 @@ async function getStickerSummary(filters: ReturnType<typeof parseStickerParams>)
     startISO = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   }
 
-  // batch-2: sample rows + ids for feedback
-  const [{ data: sample, error: sampleErr }] = await Promise.all([
-    fqb().select("id,generation_duration_ms,cost,provider_name,created_at,status").gte("created_at", startISO + "T00:00:00Z").lt("created_at", endISO + "T00:00:00Z").order("created_at", { ascending: true }).limit(2000),
-    fqb().select("id").limit(2000),
-  ]);
+  // batch-2: sample rows
+  const { data: sample, error: sampleErr } = await applyStickerFilters(
+    supabase
+      .from("sticker_generations")
+      .select("id,generation_duration_ms,cost,provider_name,created_at,status"),
+    filters,
+  )
+    .gte("created_at", startISO + "T00:00:00Z")
+    .lt("created_at", endISO + "T00:00:00Z")
+    .order("created_at", { ascending: true })
+    .limit(2000);
   if (sampleErr) throw new Error(sampleErr.message);
 
   // TODO(RPC): ganti agregat sample dengan RPC bila rows > 2000

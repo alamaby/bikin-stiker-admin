@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createClient } from "@supabase/supabase-js";
 import {
   parseStickerParams,
   buildStickersUrl,
@@ -7,6 +8,8 @@ import {
   ratingLabel,
   countActiveFilters,
   hasActiveFilters,
+  applyStickerFilters,
+  type StickerFilterableQuery,
 } from "@/lib/stickers";
 
 describe("parseStickerParams", () => {
@@ -100,5 +103,142 @@ describe("countActiveFilters + hasActiveFilters", () => {
   it("returns true/false for hasActiveFilters", () => {
     expect(hasActiveFilters(empty)).toBe(false);
     expect(hasActiveFilters({ ...empty, q: "x" })).toBe(true);
+  });
+});
+
+describe("applyStickerFilters", () => {
+  function createStrictMockClient() {
+    const filterCalls: Array<{ column: string; operator: string; value: unknown }> = [];
+    const orCalls: string[] = [];
+
+    const filterBuilder: StickerFilterableQuery = {
+      filter(column: string, operator: string, value: unknown) {
+        filterCalls.push({ column, operator, value });
+        return filterBuilder;
+      },
+      or(filters: string) {
+        orCalls.push(filters);
+        return filterBuilder;
+      },
+    };
+
+    const client = {
+      from(table: string) {
+        void table;
+        // Strictly expose ONLY select(), mirroring PostgrestQueryBuilder
+        return {
+          select(columns: string) {
+            void columns;
+            return filterBuilder;
+          },
+        };
+      },
+    };
+
+    return { client, filterCalls, orCalls };
+  }
+
+  it("applies all active filters after select() with flagged=flagged", () => {
+    const { client, filterCalls, orCalls } = createStrictMockClient();
+    const filters = parseStickerParams({
+      status: "success",
+      provider: "openai",
+      model: "gpt-image-1",
+      flagged: "flagged",
+      date_from: "2026-01-10",
+      date_to: "2026-01-15",
+      q: "cute cat",
+    });
+
+    applyStickerFilters(client.from("sticker_generations").select("*"), filters);
+
+    expect(filterCalls).toEqual([
+      { column: "status", operator: "eq", value: "success" },
+      { column: "provider_name", operator: "eq", value: "openai" },
+      { column: "model_name", operator: "eq", value: "gpt-image-1" },
+      { column: "is_flagged", operator: "eq", value: true },
+      { column: "created_at", operator: "gte", value: new Date("2026-01-10").toISOString() },
+      {
+        column: "created_at",
+        operator: "lt",
+        value: (() => {
+          const d = new Date("2026-01-15");
+          d.setDate(d.getDate() + 1);
+          return d.toISOString();
+        })(),
+      },
+    ]);
+    expect(orCalls).toEqual([
+      "user_prompt.ilike.%cute cat%,final_prompt.ilike.%cute cat%,preset_name.ilike.%cute cat%,provider_name.ilike.%cute cat%,model_name.ilike.%cute cat%",
+    ]);
+  });
+
+  it("applies is_flagged=false when flagged=clean", () => {
+    const { client, filterCalls } = createStrictMockClient();
+    const filters = parseStickerParams({ flagged: "clean" });
+
+    applyStickerFilters(client.from("sticker_generations").select("*"), filters);
+
+    expect(filterCalls).toEqual([{ column: "is_flagged", operator: "eq", value: false }]);
+  });
+
+  it("invokes zero filter/or calls for default filters", () => {
+    const { client, filterCalls, orCalls } = createStrictMockClient();
+    const filters = parseStickerParams({});
+
+    applyStickerFilters(client.from("sticker_generations").select("*"), filters);
+
+    expect(filterCalls).toEqual([]);
+    expect(orCalls).toEqual([]);
+  });
+
+  it("skips invalid date_from and date_to without throwing", () => {
+    const { client, filterCalls, orCalls } = createStrictMockClient();
+    const filters = parseStickerParams({ date_from: "not-a-date", date_to: "invalid-date" });
+
+    expect(() => applyStickerFilters(client.from("sticker_generations").select("*"), filters)).not.toThrow();
+    expect(filterCalls).toEqual([]);
+    expect(orCalls).toEqual([]);
+  });
+
+  it("strips PostgREST delimiters and LIKE wildcards from q, and skips .or() if nothing remains", () => {
+    const { client, orCalls } = createStrictMockClient();
+    applyStickerFilters(
+      client.from("sticker_generations").select("*"),
+      parseStickerParams({ q: "cat,is_flagged.eq.true(%_*\\)" }),
+    );
+    expect(orCalls).toEqual([
+      "user_prompt.ilike.%catisflagged.eq.true%,final_prompt.ilike.%catisflagged.eq.true%,preset_name.ilike.%catisflagged.eq.true%,provider_name.ilike.%catisflagged.eq.true%,model_name.ilike.%catisflagged.eq.true%",
+    ]);
+
+    const { client: client2, orCalls: orCalls2 } = createStrictMockClient();
+    applyStickerFilters(
+      client2.from("sticker_generations").select("*"),
+      parseStickerParams({ q: ",()\\*%_" }),
+    );
+    expect(orCalls2).toEqual([]);
+  });
+
+  it("works at runtime with real @supabase/supabase-js PostgrestFilterBuilder", () => {
+    const supabase = createClient("https://dummy-ref.supabase.co", "dummy-key", {
+      auth: { persistSession: false },
+    });
+    const activeFilters = parseStickerParams({
+      status: "failed",
+      provider: "replicate",
+      flagged: "flagged",
+      q: "rocket",
+    });
+
+    const query = applyStickerFilters(
+      supabase.from("sticker_generations").select("id", { count: "exact", head: true }),
+      activeFilters,
+    );
+
+    const searchParams = (query as unknown as { url: URL }).url.searchParams;
+    expect(searchParams.get("status")).toBe("eq.failed");
+    expect(searchParams.get("provider_name")).toBe("eq.replicate");
+    expect(searchParams.get("is_flagged")).toBe("eq.true");
+    expect(searchParams.get("or")).toContain("user_prompt.ilike.%rocket%");
   });
 });

@@ -107,3 +107,40 @@ export function hasActiveFilters(f: {
 }): boolean {
   return countActiveFilters(f) > 0;
 }
+
+export interface StickerFilterableQuery {
+  filter(column: string, operator: string, value: unknown): unknown;
+  or(filters: string): unknown;
+}
+
+export function applyStickerFilters<Q extends StickerFilterableQuery>(
+  query: Q,
+  filters: ReturnType<typeof parseStickerParams>,
+): Q {
+  let q: StickerFilterableQuery = query;
+  if (filters.status !== "all") q = q.filter("status", "eq", filters.status) as StickerFilterableQuery;
+  if (filters.provider !== "all") q = q.filter("provider_name", "eq", filters.provider) as StickerFilterableQuery;
+  if (filters.model !== "all") q = q.filter("model_name", "eq", filters.model) as StickerFilterableQuery;
+  if (filters.flagged === "flagged") q = q.filter("is_flagged", "eq", true) as StickerFilterableQuery;
+  if (filters.flagged === "clean") q = q.filter("is_flagged", "eq", false) as StickerFilterableQuery;
+  if (filters.date_from) {
+    const d = new Date(filters.date_from);
+    if (!isNaN(d.getTime())) q = q.filter("created_at", "gte", d.toISOString()) as StickerFilterableQuery;
+  }
+  if (filters.date_to) {
+    const d = new Date(filters.date_to);
+    d.setDate(d.getDate() + 1);
+    if (!isNaN(d.getTime())) q = q.filter("created_at", "lt", d.toISOString()) as StickerFilterableQuery;
+  }
+  if (filters.q) {
+    // Strip PostgREST logic-tree delimiters and LIKE wildcards so user input cannot break filter syntax
+    const escaped = filters.q.replace(/[,()\\*%_]/g, "");
+    if (escaped.trim()) {
+      const term = `%${escaped}%`;
+      q = q.or(
+        `user_prompt.ilike.${term},final_prompt.ilike.${term},preset_name.ilike.${term},provider_name.ilike.${term},model_name.ilike.${term}`,
+      ) as StickerFilterableQuery;
+    }
+  }
+  return q as Q;
+}
