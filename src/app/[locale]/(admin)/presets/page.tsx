@@ -23,6 +23,7 @@ import {
 } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
 import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
+import { sanitizePostgrestSearch } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -71,8 +72,11 @@ async function getPresets(filters: Filters) {
   let q = supabase.from("sticker_presets").select("*", { count: "exact" }).order(sortField, { ascending, nullsFirst: true });
 
   if (filters.q) {
-    const term = `%${filters.q}%`;
-    q = q.or(`id.ilike.${term},label.ilike.${term},description.ilike.${term},emoji.ilike.${term}`);
+    const safe = sanitizePostgrestSearch(filters.q);
+    if (safe) {
+      const term = `%${safe}%`;
+      q = q.or(`id.ilike.${term},label.ilike.${term},description.ilike.${term},emoji.ilike.${term}`);
+    }
   }
   if (filters.role && filters.role !== "all") q = q.eq("required_role", filters.role);
   if (filters.active === "active") q = q.eq("is_active", true);

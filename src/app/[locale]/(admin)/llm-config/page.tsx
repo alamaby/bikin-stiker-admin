@@ -21,6 +21,7 @@ import {
 import { buildLocaleHref } from "@/lib/locale-href";
 import { LLM_CONFIG_LIST_COLUMNS } from "@/lib/llm-config";
 import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
+import { sanitizePostgrestSearch } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -54,8 +55,11 @@ async function getConfigs(filters: Filters) {
   if (filters.active === "active") q = q.eq("is_active", true);
   if (filters.active === "inactive") q = q.eq("is_active", false);
   if (filters.q) {
-    const term = `%${filters.q}%`;
-    q = q.or(`label.ilike.${term},provider_name.ilike.${term},model_name.ilike.${term}`);
+    const safe = sanitizePostgrestSearch(filters.q);
+    if (safe) {
+      const term = `%${safe}%`;
+      q = q.or(`label.ilike.${term},provider_name.ilike.${term},model_name.ilike.${term}`);
+    }
   }
   q = q.range(from, to);
   const { data, count, error } = await q;

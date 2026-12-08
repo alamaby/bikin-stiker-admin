@@ -1,4 +1,5 @@
 import { buildLocaleHref } from "./locale-href";
+import { sanitizePostgrestSearch } from "./validation";
 
 export const STICKER_SORT_FIELDS = ["created_at", "generation_duration_ms", "cost"] as const;
 export type StickerSortField = (typeof STICKER_SORT_FIELDS)[number];
@@ -134,8 +135,8 @@ export function applyStickerFilters<Q extends StickerFilterableQuery>(
   }
   if (filters.q) {
     // Strip PostgREST logic-tree delimiters and LIKE wildcards so user input cannot break filter syntax
-    const escaped = filters.q.replace(/[,()\\*%_]/g, "");
-    if (escaped.trim()) {
+    const escaped = sanitizePostgrestSearch(filters.q);
+    if (escaped) {
       const term = `%${escaped}%`;
       q = q.or(
         `user_prompt.ilike.${term},final_prompt.ilike.${term},preset_name.ilike.${term},provider_name.ilike.${term},model_name.ilike.${term}`,

@@ -1,22 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { z } from "zod";
 import { createAdminServiceClient } from "@/lib/supabase/admin-client";
+import {
+  ActionInternalError,
+  ValidationError,
+  handleActionError,
+  optionalBoundedInt,
+  parseWibToUtcIso,
+  presetSlugSchema,
+  type ActionState,
+} from "@/lib/validation";
 
-export type ActionState = { success: boolean; message: string };
+export type { ActionState } from "@/lib/validation";
 
-function parseWibToUtcIso(input: string | null): string | null {
-  if (!input) return null;
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  // If no timezone offset is provided (standard datetime-local format YYYY-MM-DDTHH:mm), treat as WIB (+07:00)
-  const hasTimezone = /[Z+-]\d{2}(?::?\d{2})?$/.test(trimmed) || trimmed.endsWith("Z");
-  const isoCandidate = hasTimezone ? trimmed : `${trimmed}:00+07:00`;
-  const d = new Date(isoCandidate);
-  if (isNaN(d.getTime())) return null;
-  return d.toISOString();
-}
+const requiredRoleSchema = z.enum(["guest", "free", "plus"]);
 
 async function doUpsert(formData: FormData) {
   const supabase = await createAdminServiceClient();
@@ -26,14 +25,31 @@ async function doUpsert(formData: FormData) {
   const emoji = String(formData.get("emoji") ?? "").trim() || null;
   const style_descriptor = String(formData.get("style_descriptor") ?? "").trim();
   const reasoning_guidance = String(formData.get("reasoning_guidance") ?? "").trim() || null;
-  const required_role = String(formData.get("required_role") ?? "free");
-  const sort_order = Number(formData.get("sort_order"));
-  const is_active = formData.get("is_active") === "on";
-  const cost_override = formData.get("cost_override") ? Number(formData.get("cost_override")) : null;
-  const valid_from = String(formData.get("valid_from") ?? "").trim() || null;
-  const valid_until = String(formData.get("valid_until") ?? "").trim() || null;
 
-  if (!id || !label || !style_descriptor) throw new Error("Missing required fields (id/label/style_descriptor)");
+  if (!id || !label || !style_descriptor) {
+    throw new ValidationError("Missing required fields (id/label/style_descriptor)");
+  }
+  if (!presetSlugSchema.safeParse(id).success) {
+    throw new ValidationError("Invalid id");
+  }
+
+  const required_role_raw = String(formData.get("required_role") ?? "free").trim() || "free";
+  if (!requiredRoleSchema.safeParse(required_role_raw).success) {
+    throw new ValidationError("Invalid required_role");
+  }
+  const required_role = required_role_raw;
+
+  const sort_order = optionalBoundedInt(formData.get("sort_order"), 0, 10000, "sort_order") ?? 100;
+  const is_active = formData.get("is_active") === "on";
+  const cost_override = optionalBoundedInt(formData.get("cost_override"), 0, 1000, "cost_override") ?? null;
+
+  const valid_from_raw = formData.get("valid_from");
+  const valid_until_raw = formData.get("valid_until");
+  const valid_from = parseWibToUtcIso(valid_from_raw ? String(valid_from_raw) : null);
+  const valid_until = parseWibToUtcIso(valid_until_raw ? String(valid_until_raw) : null);
+  if (valid_from && valid_until && new Date(valid_until).getTime() <= new Date(valid_from).getTime()) {
+    throw new ValidationError("valid_until harus lebih besar dari valid_from");
+  }
 
   const payload: Record<string, unknown> = {
     id,
@@ -43,22 +59,21 @@ async function doUpsert(formData: FormData) {
     style_descriptor,
     reasoning_guidance,
     required_role,
-    sort_order: Number.isFinite(sort_order) ? sort_order : 100,
+    sort_order,
     is_active,
     cost_override,
-    valid_from: parseWibToUtcIso(valid_from),
-    valid_until: parseWibToUtcIso(valid_until),
+    valid_from,
+    valid_until,
     updated_at: new Date().toISOString(),
   };
 
   const { error } = await supabase.from("sticker_presets").upsert(payload, { onConflict: "id" });
-  if (error) throw new Error(error.message);
-  revalidatePath("/[locale]/presets");
-  revalidatePath(`/[locale]/presets/${id}`);
-}
-
-export async function upsertPreset(formData: FormData) {
-  await doUpsert(formData);
+  if (error) {
+    console.error("[presets] upsert failed:", error.message);
+    throw new ActionInternalError("Gagal menyimpan preset");
+  }
+  revalidatePath("/[locale]/presets", "page");
+  revalidatePath("/[locale]/presets/[id]", "page");
 }
 
 export async function upsertPresetWithState(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -66,29 +81,21 @@ export async function upsertPresetWithState(_prev: ActionState, formData: FormDa
     await doUpsert(formData);
     return { success: true, message: "Preset berhasil disimpan" };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Gagal menyimpan preset";
-    return { success: false, message: msg };
+    return handleActionError(e, "[presets] upsert failed:", "Gagal menyimpan preset");
   }
-}
-
-export async function createPresetAndRedirect(formData: FormData) {
-  await doUpsert(formData);
-  const id = String(formData.get("id") ?? "").trim();
-  const locale = String(formData.get("locale") ?? "id") || "id";
-  redirect(`/${locale}/presets/${id}`);
 }
 
 async function doDelete(id: string) {
   const supabase = await createAdminServiceClient();
-  if (!id) throw new Error("Missing id");
+  if (!id) throw new ValidationError("Missing id");
+  if (!presetSlugSchema.safeParse(id).success) throw new ValidationError("Invalid id");
   const { error } = await supabase.from("sticker_presets").delete().eq("id", id);
-  if (error) throw new Error(error.message);
-  revalidatePath("/[locale]/presets");
-}
-
-export async function deletePreset(formData: FormData) {
-  const id = String(formData.get("id") ?? "").trim();
-  await doDelete(id);
+  if (error) {
+    console.error("[presets] delete failed:", error.message);
+    throw new ActionInternalError("Gagal menghapus preset");
+  }
+  revalidatePath("/[locale]/presets", "page");
+  revalidatePath("/[locale]/presets/[id]", "page");
 }
 
 export async function deletePresetWithState(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -97,7 +104,6 @@ export async function deletePresetWithState(_prev: ActionState, formData: FormDa
     await doDelete(id);
     return { success: true, message: `Preset "${id}" dihapus` };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Gagal hapus";
-    return { success: false, message: msg };
+    return handleActionError(e, "[presets] delete failed:", "Gagal menghapus preset");
   }
 }
