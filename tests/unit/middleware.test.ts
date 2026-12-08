@@ -27,6 +27,8 @@ function makeRequest(pathname: string, opts?: { acceptLanguage?: string }): Fake
 // ---- Mocks ----
 let mockUser: { email?: string } | null = null;
 
+const setCookieMock = vi.fn();
+
 const updateSessionMock = vi.fn(async () => ({
   response: { __kind: "next" as const },
   user: mockUser,
@@ -39,7 +41,11 @@ vi.mock("@/lib/supabase/middleware", () => ({
 vi.mock("next/server", () => ({
   NextResponse: {
     next: () => ({ __kind: "next" as const }),
-    redirect: (url: URL) => ({ __kind: "redirect" as const, url }),
+    redirect: (url: URL) => ({
+      __kind: "redirect" as const,
+      url,
+      cookies: { set: setCookieMock },
+    }),
   },
 }));
 
@@ -57,8 +63,8 @@ beforeEach(() => {
   mockUser = null;
   process.env.SUPABASE_URL = "https://example.supabase.co";
   process.env.SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
-  process.env.NEXT_PUBLIC_ADMIN_EMAILS = "admin@example.com";
-  delete process.env.ADMIN_EMAILS;
+  process.env.ADMIN_EMAILS = "admin@example.com";
+  delete process.env.NEXT_PUBLIC_ADMIN_EMAILS;
 });
 
 describe("middleware locale routing", () => {
@@ -117,5 +123,62 @@ describe("middleware auth gate", () => {
     mockUser = null;
     expect((await runMiddleware("/id/login")).__kind).toBe("next");
     expect((await runMiddleware("/id/unauthorized")).__kind).toBe("next");
+  });
+
+  it("does not bypass auth for paths containing dots in dynamic segments", async () => {
+    mockUser = null;
+    const res = await runMiddleware("/id/presets/v1.0");
+    expect(res.__kind).toBe("redirect");
+    if (res.__kind === "redirect") {
+      expect(res.url.pathname).toBe("/id/login");
+      expect(res.url.searchParams.get("next")).toBe("/id/presets/v1.0");
+    }
+  });
+
+  it("does not bypass auth for nested /login or /unauthorized segments", async () => {
+    mockUser = null;
+    const loginSub = await runMiddleware("/id/users/login");
+    expect(loginSub.__kind).toBe("redirect");
+    if (loginSub.__kind === "redirect") {
+      expect(loginSub.url.pathname).toBe("/id/login");
+    }
+
+    const unauthSub = await runMiddleware("/id/users/unauthorized");
+    expect(unauthSub.__kind).toBe("redirect");
+    if (unauthSub.__kind === "redirect") {
+      expect(unauthSub.url.pathname).toBe("/id/login");
+    }
+  });
+
+  it("rejects access when only NEXT_PUBLIC_ADMIN_EMAILS is set without ADMIN_EMAILS", async () => {
+    delete process.env.ADMIN_EMAILS;
+    process.env.NEXT_PUBLIC_ADMIN_EMAILS = "admin@example.com";
+    mockUser = { email: "admin@example.com" };
+    const res = await runMiddleware("/id/users");
+    expect(res.__kind).toBe("redirect");
+    if (res.__kind === "redirect") {
+      expect(res.url.pathname).toBe("/id/unauthorized");
+    }
+  });
+
+  it("forwards refreshed session cookies onto redirect responses", async () => {
+    mockUser = null;
+    updateSessionMock.mockResolvedValueOnce({
+      response: {
+        __kind: "next" as const,
+        cookies: { getAll: () => [{ name: "sb-access-token", value: "refreshed" }] },
+      } as never,
+      user: null,
+    });
+    const res = await runMiddleware("/id/users?page=2");
+    expect(res.__kind).toBe("redirect");
+    if (res.__kind === "redirect") {
+      expect(res.url.pathname).toBe("/id/login");
+      expect(res.url.searchParams.get("next")).toBe("/id/users?page=2");
+    }
+    expect(setCookieMock).toHaveBeenCalledWith({
+      name: "sb-access-token",
+      value: "refreshed",
+    });
   });
 });

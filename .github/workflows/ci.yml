@@ -21,7 +21,8 @@ jobs:
       SUPABASE_PUBLISHABLE_KEY: "dummy-supabase-publishable-key-for-ci-build"
       SUPABASE_SECRET_KEY: "dummy-supabase-secret-key-for-ci-build"
       ADMIN_EMAILS: "admin@bikinstiker.com"
-      NEXT_PUBLIC_APP_URL: "http://localhost:3000"
+      NEXT_PUBLIC_SUPABASE_URL: "https://dummy-ref.supabase.co"
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "dummy-supabase-publishable-key-for-ci-build"
 
     steps:
       - name: Checkout repository

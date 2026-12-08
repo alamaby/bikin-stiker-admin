@@ -8,6 +8,7 @@ import { buildLocaleHref } from "@/lib/locale-href";
 import { resolveStickerStoragePath, formatDurationMs } from "@/lib/stickers";
 import { PromptCell } from "@/app/[locale]/(admin)/llm-logs/_components/prompt-cell";
 import { FlagForm } from "./flag-form";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export const dynamic = "force-dynamic";
 
@@ -34,11 +35,8 @@ type Row = {
 };
 
 async function getStickerDetail(id: string) {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
 
   const columns = "id,user_id,preset_name,user_prompt,final_prompt,negative_prompt,image_url,image_png_path,provider_name,model_name,provider_config_id,cost,status,is_flagged,flagged_at,flag_reason,created_at,completed_at,generation_duration_ms";
   const { data: row, error } = await supabase.from("sticker_generations").select(columns).eq("id", id).maybeSingle();

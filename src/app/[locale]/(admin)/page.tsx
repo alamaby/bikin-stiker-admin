@@ -4,15 +4,13 @@ import { Users, ImagePlus, BadgeCheck, Coins, ScrollText } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import TailBadge from "@/components/ui/badge/TailBadge";
 import { buildLocaleHref } from "@/lib/locale-href";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export const dynamic = "force-dynamic";
 
 async function getSummary() {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
 
   const now = new Date();
   const ago7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();

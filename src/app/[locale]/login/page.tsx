@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { sanitizeRedirectPath } from "@/lib/auth-helpers";
 import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import Alert from "@/components/ui/alert/Alert";
 import { FormLabel, TextInput } from "@/components/form/controls";
@@ -45,7 +46,7 @@ function LoginCard() {
   const locale = (params.locale as string) ?? "id";
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") ?? `/${locale}`;
+  const next = sanitizeRedirectPath(searchParams.get("next"), `/${locale}`);
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");

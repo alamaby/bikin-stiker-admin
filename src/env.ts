@@ -1,4 +1,6 @@
+import "server-only";
 import { z } from "zod";
+import { isAllowedAdminEmail, parseAdminEmails } from "@/lib/auth-helpers";
 
 const envSchema = z.object({
   SUPABASE_URL: z.string().min(1, "SUPABASE_URL required").url(),
@@ -7,7 +9,9 @@ const envSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(20).optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
   ADMIN_EMAILS: z.string().min(1, "ADMIN_EMAILS required"),
-  NEXT_PUBLIC_APP_URL: z.string().url().optional(),
+  NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(20).optional(),
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(20).optional(),
 });
 
 function getEnv() {
@@ -17,8 +21,10 @@ function getEnv() {
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
     SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
-    ADMIN_EMAILS: process.env.ADMIN_EMAILS ?? process.env.NEXT_PUBLIC_ADMIN_EMAILS,
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    ADMIN_EMAILS: process.env.ADMIN_EMAILS,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
   const parsed = envSchema.safeParse(raw);
   if (!parsed.success) {
@@ -26,11 +32,11 @@ function getEnv() {
     if (process.env.NODE_ENV !== "production" || process.env.CI) {
       console.warn("Env validation warning:", parsed.error.flatten().fieldErrors);
     }
-    // Return best-effort raw with defaults to avoid hard crash in dev
+    // Fail-closed: never fall back to hardcoded admin emails when ADMIN_EMAILS is unset
     return {
       ...raw,
       SUPABASE_URL: raw.SUPABASE_URL ?? "https://placeholder.supabase.co",
-      ADMIN_EMAILS: raw.ADMIN_EMAILS ?? "alam.aby.b@gmail.com,alamaby@gmail.com",
+      ADMIN_EMAILS: raw.ADMIN_EMAILS ?? "",
     } as z.infer<typeof envSchema>;
   }
   return parsed.data;
@@ -49,12 +55,9 @@ export function getServiceRoleKey(): string | null {
 }
 
 export function getAdminEmails(): string[] {
-  return env.ADMIN_EMAILS.split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+  return parseAdminEmails(env.ADMIN_EMAILS);
 }
 
 export function isAdminEmail(email: string | null | undefined): boolean {
-  if (!email) return false;
-  return getAdminEmails().includes(email.trim().toLowerCase());
+  return isAllowedAdminEmail(email, env.ADMIN_EMAILS);
 }

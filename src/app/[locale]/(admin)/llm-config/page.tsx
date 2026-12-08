@@ -20,6 +20,7 @@ import {
 } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
 import { LLM_CONFIG_LIST_COLUMNS } from "@/lib/llm-config";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +38,8 @@ type Filters = {
 const SORT_FIELDS = ["priority", "updated_at", "created_at", "provider_name", "model_name", "timeout_ms"] as const;
 
 async function getConfigs(filters: Filters) {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
 
   const sortField = SORT_FIELDS.includes(filters.sort as typeof SORT_FIELDS[number]) ? (filters.sort as typeof SORT_FIELDS[number]) : "priority";
   const ascending = filters.order === "desc" ? false : true;
@@ -66,11 +64,8 @@ async function getConfigs(filters: Filters) {
 }
 
 async function getDistinctProviders(): Promise<string[]> {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) return [];
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return [];
   const { data } = await supabase.from("image_generation_configs").select("provider_name").order("provider_name");
   const set = new Set<string>();
   data?.forEach((r) => set.add(r.provider_name));

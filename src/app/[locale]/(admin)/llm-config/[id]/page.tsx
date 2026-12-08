@@ -12,15 +12,13 @@ import {
   sanitizeLlmConfigRow,
   type SafeLlmConfigDetail,
 } from "@/lib/llm-config";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export const dynamic = "force-dynamic";
 
 async function getConfig(id: string) {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
   const { data } = await supabase.from("image_generation_configs").select(LLM_CONFIG_DETAIL_COLUMNS).eq("id", id).maybeSingle();
   return data ? (sanitizeLlmConfigRow(data as unknown as Record<string, unknown>) as SafeLlmConfigDetail) : null;
 }

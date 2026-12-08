@@ -24,6 +24,7 @@ import { buildLocaleHref } from "@/lib/locale-href";
 import { parseStickerParams, buildStickersUrl, resolveStickerStoragePath, formatDurationMs, hasActiveFilters, applyStickerFilters } from "@/lib/stickers";
 import { fillTrend, type StickerSummaryData } from "@/lib/sticker-summary";
 import { StickerSummary } from "./_components/sticker-summary";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export const dynamic = "force-dynamic";
 
@@ -55,11 +56,8 @@ type RowData = {
 };
 
 async function getStickers(filters: ReturnType<typeof parseStickerParams>) {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
 
   const ascending = filters.order === "asc";
   const from = (filters.page - 1) * PER_PAGE;
@@ -149,11 +147,8 @@ async function getStickers(filters: ReturnType<typeof parseStickerParams>) {
 }
 
 async function getProviderModelMap(): Promise<Record<string, string[]>> {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return {};
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return {};
 
   const [{ data: genData, error: genErr }, { data: cfgData, error: cfgErr }] = await Promise.all([
     supabase.from("sticker_generations").select("provider_name,model_name").limit(2000),
@@ -176,11 +171,8 @@ async function getProviderModelMap(): Promise<Record<string, string[]>> {
 }
 
 async function getStickerSummary(filters: ReturnType<typeof parseStickerParams>): Promise<StickerSummaryData | null> {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
 
   const countQuery = () =>
     applyStickerFilters(

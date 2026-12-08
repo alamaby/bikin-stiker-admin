@@ -1,6 +1,19 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { locales, defaultLocale } from "@/i18n/config";
+import { isAllowedAdminEmail } from "@/lib/auth-helpers";
+
+const STATIC_ASSET_RE = /\.(?:ico|png|jpg|jpeg|gif|webp|svg|css|js|map|txt|xml|woff2?)$/i;
+
+function redirectWithCookies(targetUrl: URL, sourceResponse: NextResponse): NextResponse {
+  const res = NextResponse.redirect(targetUrl);
+  if (sourceResponse.cookies?.getAll) {
+    for (const cookie of sourceResponse.cookies.getAll()) {
+      res.cookies.set(cookie);
+    }
+  }
+  return res;
+}
 
 function getLocaleFromRequest(request: NextRequest): string {
   const pathnameLocale = request.nextUrl.pathname.split("/")[1];
@@ -17,8 +30,8 @@ export async function middleware(request: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
-    pathname.includes(".") ||
-    pathname.startsWith("/supabase")
+    pathname.startsWith("/supabase") ||
+    STATIC_ASSET_RE.test(pathname)
   ) {
     return NextResponse.next();
   }
@@ -41,8 +54,8 @@ export async function middleware(request: NextRequest) {
   // Auth gate for admin routes – allow /[locale]/login and /[locale]/unauthorized
   const segments = pathname.split("/");
   const locale = segments[1];
-  const isLogin = pathname === `/${locale}/login` || pathname.endsWith("/login");
-  const isUnauthorized = pathname.includes("/unauthorized");
+  const isLogin = pathname === `/${locale}/login`;
+  const isUnauthorized = pathname === `/${locale}/unauthorized`;
 
   // Single Supabase round-trip: update session and retrieve authenticated user
   const { response, user } = await updateSession(request);
@@ -54,17 +67,15 @@ export async function middleware(request: NextRequest) {
     if (!user) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = `/${locale}/login`;
-      loginUrl.searchParams.set("next", pathname);
-      return NextResponse.redirect(loginUrl);
+      loginUrl.search = "";
+      loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
+      return redirectWithCookies(loginUrl, response);
     }
-    const allow = (process.env.ADMIN_EMAILS ?? process.env.NEXT_PUBLIC_ADMIN_EMAILS ?? "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    if (!allow.includes((user.email ?? "").toLowerCase())) {
+    if (!isAllowedAdminEmail(user.email, process.env.ADMIN_EMAILS)) {
       const url2 = request.nextUrl.clone();
       url2.pathname = `/${locale}/unauthorized`;
-      return NextResponse.redirect(url2);
+      url2.search = "";
+      return redirectWithCookies(url2, response);
     }
   }
 

@@ -2,13 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/supabase/auth-guard";
-
-function svc() {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  return import("@supabase/supabase-js").then(({ createClient }) => createClient(url, key, { auth: { persistSession: false } }));
-}
+import { createAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export type ActionState = { success: boolean; message: string };
 
@@ -25,8 +19,7 @@ function parseWibToUtcIso(input: string | null): string | null {
 }
 
 async function doUpsert(formData: FormData) {
-  await requireAdmin();
-  const supabase = await svc();
+  const supabase = await createAdminServiceClient();
   const id = String(formData.get("id") ?? "").trim();
   const label = String(formData.get("label") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
@@ -86,9 +79,8 @@ export async function createPresetAndRedirect(formData: FormData) {
 }
 
 async function doDelete(id: string) {
-  await requireAdmin();
+  const supabase = await createAdminServiceClient();
   if (!id) throw new Error("Missing id");
-  const supabase = await svc();
   const { error } = await supabase.from("sticker_presets").delete().eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath("/[locale]/presets");

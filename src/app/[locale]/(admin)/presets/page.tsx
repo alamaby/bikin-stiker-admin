@@ -22,6 +22,7 @@ import {
   sortLink,
 } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export const dynamic = "force-dynamic";
 
@@ -57,11 +58,8 @@ type Filters = {
 };
 
 async function getPresets(filters: Filters) {
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, key, { auth: { persistSession: false } });
+  const supabase = await tryCreateAdminServiceClient();
+  if (!supabase) return null;
 
   const sortField: SortField = SORT_FIELDS.includes(filters.sort as SortField) ? (filters.sort as SortField) : "sort_order";
   const ascending = filters.order === "desc" ? false : true;

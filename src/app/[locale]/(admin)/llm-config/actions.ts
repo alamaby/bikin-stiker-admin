@@ -1,12 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/supabase/auth-guard";
+import { createAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export type ActionState = { success: boolean; message: string };
 
 async function doUpdate(formData: FormData): Promise<void> {
-  await requireAdmin();
+  const supabase = await createAdminServiceClient();
   const id = String(formData.get("id") ?? "");
   const priority = Number(formData.get("priority"));
   const is_active = formData.get("is_active") === "on" || formData.get("is_active") === "true";
@@ -22,11 +22,6 @@ async function doUpdate(formData: FormData): Promise<void> {
   const request_options_raw = String(formData.get("request_options") ?? "").trim();
 
   if (!id) throw new Error("Missing id");
-
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
 
   let request_options: unknown | undefined;
   if (request_options_raw) {

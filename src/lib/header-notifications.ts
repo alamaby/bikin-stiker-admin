@@ -2,15 +2,13 @@ import "server-only";
 
 import { getTranslations } from "next-intl/server";
 import type { HeaderNotification } from "@/components/header/NotificationDropdown";
+import { tryCreateAdminServiceClient } from "@/lib/supabase/admin-client";
 
 export async function getHeaderNotifications(locale: string): Promise<HeaderNotification[]> {
   const t = await getTranslations({ locale, namespace: "header" });
-  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey) return [];
   try {
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
+    const supabase = await tryCreateAdminServiceClient();
+    if (!supabase) return [];
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
     const [{ count: failedAttempts }, { data: recentFails }] = await Promise.all([

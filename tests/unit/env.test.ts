@@ -46,4 +46,19 @@ describe("isAdminEmail", () => {
     const isAdminEmail = await loadIsAdminEmail();
     expect(isAdminEmail("admin@example.com")).toBe(false);
   });
+
+  it("returns false when ADMIN_EMAILS is undefined (fail-closed, no hardcoded fallback)", async () => {
+    delete process.env.ADMIN_EMAILS;
+    delete process.env.NEXT_PUBLIC_ADMIN_EMAILS;
+    const isAdminEmail = await loadIsAdminEmail();
+    expect(isAdminEmail("alam.aby.b@gmail.com")).toBe(false);
+    expect(isAdminEmail("admin@example.com")).toBe(false);
+  });
+
+  it("ignores deprecated NEXT_PUBLIC_ADMIN_EMAILS when ADMIN_EMAILS is unset", async () => {
+    delete process.env.ADMIN_EMAILS;
+    process.env.NEXT_PUBLIC_ADMIN_EMAILS = "admin@example.com";
+    const isAdminEmail = await loadIsAdminEmail();
+    expect(isAdminEmail("admin@example.com")).toBe(false);
+  });
 });

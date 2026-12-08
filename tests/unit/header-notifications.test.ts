@@ -35,6 +35,12 @@ vi.mock("@supabase/supabase-js", () => ({
   })),
 }));
 
+const requireAdminMock = vi.fn(async () => ({ id: "admin-1", email: "admin@example.com" }));
+
+vi.mock("@/lib/supabase/auth-guard", () => ({
+  requireAdmin: requireAdminMock,
+}));
+
 function chainableCountResult(count: number | null) {
   // Supports: .select(...).eq(...).gte(...) with await resolving to { count }
   const builder: Record<string, unknown> = {
@@ -68,6 +74,8 @@ async function loadGetHeaderNotifications() {
 
 beforeEach(() => {
   fromMock.mockReset();
+  requireAdminMock.mockReset();
+  requireAdminMock.mockResolvedValue({ id: "admin-1", email: "admin@example.com" });
   process.env.SUPABASE_URL = "https://example.supabase.co";
   process.env.SUPABASE_SECRET_KEY = "test-service-key";
 });
@@ -137,5 +145,13 @@ describe("getHeaderNotifications", () => {
     const getHeaderNotifications = await loadGetHeaderNotifications();
     const items = await getHeaderNotifications("id");
     expect(items).toEqual([]);
+  });
+
+  it("returns [] without querying Supabase when requireAdmin rejects", async () => {
+    requireAdminMock.mockRejectedValueOnce(new Error("Unauthorized"));
+    const getHeaderNotifications = await loadGetHeaderNotifications();
+    const items = await getHeaderNotifications("id");
+    expect(items).toEqual([]);
+    expect(fromMock).not.toHaveBeenCalled();
   });
 });
