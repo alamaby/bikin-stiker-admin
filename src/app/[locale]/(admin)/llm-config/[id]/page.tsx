@@ -7,6 +7,11 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import TailBadge from "@/components/ui/badge/TailBadge";
 import { toolbarBtn } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
+import {
+  LLM_CONFIG_DETAIL_COLUMNS,
+  sanitizeLlmConfigRow,
+  type SafeLlmConfigDetail,
+} from "@/lib/llm-config";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +21,8 @@ async function getConfig(id: string) {
   if (!url || !serviceKey) return null;
   const { createClient } = await import("@supabase/supabase-js");
   const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data } = await supabase.from("image_generation_configs").select("*").eq("id", id).maybeSingle();
-  return data;
+  const { data } = await supabase.from("image_generation_configs").select(LLM_CONFIG_DETAIL_COLUMNS).eq("id", id).maybeSingle();
+  return data ? (sanitizeLlmConfigRow(data as unknown as Record<string, unknown>) as SafeLlmConfigDetail) : null;
 }
 
 export default async function LlmConfigDetailPage({

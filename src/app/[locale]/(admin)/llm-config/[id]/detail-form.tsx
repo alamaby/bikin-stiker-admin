@@ -1,6 +1,5 @@
 "use client";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import * as React from "react";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
@@ -12,6 +11,7 @@ import Alert from "@/components/ui/alert/Alert";
 import { FormLabel, TextInput, SelectInput, TextArea, CheckBox } from "@/components/form/controls";
 import { toolbarBtn, filterSubmitBtn } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
+import { type SafeLlmConfigDetail } from "@/lib/llm-config";
 
 const initialState: ActionState = { success: false, message: "" };
 
@@ -31,7 +31,7 @@ function SubmitButton() {
   );
 }
 
-export function DetailForm({ config, locale, masked }: { config: any; locale: string; masked: string }) {
+export function DetailForm({ config, locale, masked }: { config: SafeLlmConfigDetail; locale: string; masked: string }) {
   const [state, formAction, isPending] = useActionState(updateLlmConfigWithState, initialState);
   const [showToast, setShowToast] = React.useState(false);
   const t = useTranslations("common");

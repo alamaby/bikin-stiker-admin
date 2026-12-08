@@ -19,6 +19,7 @@ import {
   sortLink,
 } from "@/components/tables/table-styles";
 import { buildLocaleHref } from "@/lib/locale-href";
+import { LLM_CONFIG_LIST_COLUMNS } from "@/lib/llm-config";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ async function getConfigs(filters: Filters) {
   const from = (page - 1) * perPage;
   const to = from + perPage - 1;
 
-  let q = supabase.from("image_generation_configs").select("*", { count: "exact" }).order(sortField, { ascending });
+  let q = supabase.from("image_generation_configs").select(LLM_CONFIG_LIST_COLUMNS, { count: "exact" }).order(sortField, { ascending });
   if (filters.route && filters.route !== "all") q = q.eq("route_scope", filters.route);
   if (filters.provider && filters.provider !== "all") q = q.eq("provider_name", filters.provider);
   if (filters.active === "active") q = q.eq("is_active", true);
